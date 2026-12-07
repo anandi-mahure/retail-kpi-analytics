@@ -140,7 +140,7 @@ def generate_fact_transactions(dim_date, dim_store, dim_product):
                     'product_id': product_id,
                     'transaction_date': date_str,
                     'transaction_hour': np.random.choice(range(7, 22), 
-                        p=[0.02,0.04,0.08,0.10,0.12,0.12,0.11,0.10,0.09,0.08,0.06,0.04,0.03,0.01,0.01]),
+                        p=[0.02,0.04,0.08,0.10,0.12,0.12,0.11,0.10,0.09,0.08,0.06,0.04,0.03,0.01,0.00]),
                     'quantity': quantity,
                     'unit_price': product['unit_price'],
                     'net_sales_value': round(quantity * product['unit_price'], 2),
