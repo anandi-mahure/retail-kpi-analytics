@@ -1,228 +1,311 @@
 """
-Retail Performance KPI Analytics System
-Synthetic Data Generator
+Synthetic retail data generator for retail-kpi-analytics.
 
-Generates realistic retail operational data with:
-- Seasonal patterns (Christmas uplift, summer dip)
-- Deliberate data quality issues for cleaning demonstration
-- Statistical properties calibrated to UK retail benchmarks
-  (BRC Retail Crime Report 2024, ONS Retail Sales Index)
+Single source of truth for all data used in the notebook, SQL and README.
+Seeded (42), so every run produces identical output:
+  dim_date 731 | dim_store 10 | dim_product 42
+  fact_transactions 715,536 | fact_labour 7,310 | fact_shrinkage 5,697
+
+Run from the repo root:  python data/generate_synthetic_data.py
+Output: data/generated/*.csv
 """
-
 import pandas as pd
 import numpy as np
-from datetime import datetime, timedelta
 import random
+from datetime import date, timedelta
 import os
 
+# ── SET SEED for reproducibility ──────────────────────────────
 np.random.seed(42)
 random.seed(42)
 
-# ── CONFIG ──────────────────────────────────────────────────────────────────
-N_STORES = 20
-N_PRODUCTS = 500
-N_DAYS = 730  # 2 years
-START_DATE = datetime(2023, 1, 1)
-OUTPUT_DIR = "data/generated"
-os.makedirs(OUTPUT_DIR, exist_ok=True)
+# ── CREATE OUTPUT FOLDER ──────────────────────────────────────
+os.makedirs('data/generated', exist_ok=True)
 
-# ── DIM: DATE ────────────────────────────────────────────────────────────────
-def generate_dim_date():
-    dates = [START_DATE + timedelta(days=i) for i in range(N_DAYS)]
-    df = pd.DataFrame({
-        'date_key': [d.strftime('%Y%m%d') for d in dates],
-        'full_date': [d.strftime('%Y-%m-%d') for d in dates],
-        'year': [d.year for d in dates],
-        'month': [d.month for d in dates],
-        'month_name': [d.strftime('%B') for d in dates],
-        'quarter': [(d.month - 1) // 3 + 1 for d in dates],
-        'day_of_week': [d.weekday() for d in dates],
-        'day_name': [d.strftime('%A') for d in dates],
-        'week_number': [d.isocalendar()[1] for d in dates],
-        'fiscal_week': [((d - START_DATE).days // 7) + 1 for d in dates],
-        'fiscal_year': [2023 if d.year == 2023 else 2024 for d in dates],
-        'is_weekend': [1 if d.weekday() >= 5 else 0 for d in dates],
-        'is_bank_holiday': [0] * N_DAYS,  # Simplified
+print("Generating synthetic retail data...")
+
+# ════════════════════════════════════════════
+# 1. DIM_DATE
+# ════════════════════════════════════════════
+start_date = date(2024, 1, 1)
+end_date   = date(2025, 12, 31)
+
+dates = []
+current = start_date
+fiscal_week = 1
+while current <= end_date:
+    is_weekend = current.weekday() >= 5
+    # Reset fiscal week at start of each year
+    if current.month == 1 and current.day <= 7 and current.weekday() == 6:
+        fiscal_week = 1
+    elif current.weekday() == 6:
+        fiscal_week += 1
+    
+    dates.append({
+        'date_id':        int(current.strftime('%Y%m%d')),
+        'full_date':      current.strftime('%Y-%m-%d'),
+        'day_of_week':    current.strftime('%A'),
+        'day_number':     current.weekday() + 1,
+        'week_number':    current.isocalendar()[1],
+        'fiscal_week':    fiscal_week,
+        'month_number':   current.month,
+        'month_name':     current.strftime('%B'),
+        'quarter':        (current.month - 1) // 3 + 1,
+        'year':           current.year,
+        'is_weekend':     is_weekend,
+        'is_bank_holiday': current in [
+            date(2024,1,1), date(2024,3,29), date(2024,4,1),
+            date(2024,5,6), date(2024,5,27), date(2024,8,26),
+            date(2024,12,25), date(2024,12,26),
+            date(2025,1,1), date(2025,4,18), date(2025,4,21),
+            date(2025,5,5), date(2025,5,26), date(2025,8,25),
+            date(2025,12,25), date(2025,12,26),
+        ]
     })
-    # Mark Christmas period
-    df.loc[(df['month'] == 12) & (df['full_date'].str[8:10].astype(int) >= 15), 'is_bank_holiday'] = 1
-    return df
+    current += timedelta(days=1)
 
-# ── DIM: STORE ───────────────────────────────────────────────────────────────
-def generate_dim_store():
-    regions = ['London', 'South East', 'Midlands', 'North West', 'Yorkshire', 
-               'Scotland', 'Wales', 'South West', 'North East', 'East Anglia']
-    formats = ['High Street', 'Retail Park', 'Superstore', 'Local']
-    
-    stores = []
-    for i in range(1, N_STORES + 1):
-        stores.append({
-            'store_id': i,
-            'store_name': f'Store {i:03d}',
-            'region': regions[i % len(regions)],
-            'format': formats[i % len(formats)],
-            'size_sqft': np.random.randint(3000, 20000),
-            'manager_id': i,
-            'opening_date': '2015-01-01',
-            'target_weekly_sales': np.random.randint(80000, 250000),
+dim_date = pd.DataFrame(dates)
+dim_date.to_csv('data/generated/dim_date.csv', index=False)
+print(f"✅ dim_date: {len(dim_date)} rows")
+
+# ════════════════════════════════════════════
+# 2. DIM_STORE
+# ════════════════════════════════════════════
+stores = [
+    (1, 'London Islington',   'London',   'Standard',    4200, 'manager1@retail.com'),
+    (2, 'London Hackney',     'London',   'Express',     2100, 'manager2@retail.com'),
+    (3, 'Manchester Central', 'North',    'Superstore',  8500, 'manager3@retail.com'),
+    (4, 'Manchester Didsbury','North',    'Standard',    3800, 'manager4@retail.com'),
+    (5, 'Birmingham City',    'Midlands', 'Superstore',  9200, 'manager5@retail.com'),
+    (6, 'Birmingham Moseley', 'Midlands', 'Standard',    3500, 'manager6@retail.com'),
+    (7, 'Cardiff Central',    'Wales',    'Standard',    4100, 'manager7@retail.com'),
+    (8, 'Swansea',            'Wales',    'Express',     2300, 'manager8@retail.com'),
+    (9, 'Bristol Clifton',    'South',    'Standard',    3900, 'manager9@retail.com'),
+    (10,'Southampton',        'South',    'Express',     2600, 'manager10@retail.com'),
+]
+dim_store = pd.DataFrame(stores, columns=[
+    'store_id','store_name','region','store_format',
+    'store_size_sqft','manager_email'
+])
+dim_store['open_date'] = '2020-01-01'
+dim_store.to_csv('data/generated/dim_store.csv', index=False)
+print(f"✅ dim_store: {len(dim_store)} rows")
+
+# ════════════════════════════════════════════
+# 3. DIM_PRODUCT
+# ════════════════════════════════════════════
+categories = {
+    'Ambient':  ['Pasta','Rice','Tinned Tomatoes','Cereal','Coffee','Tea','Biscuits','Crisps','Cooking Oil','Soup'],
+    'Fresh':    ['Milk','Bread','Cheese','Yoghurt','Butter','Eggs','Salad','Chicken','Beef Mince','Salmon'],
+    'Frozen':   ['Chips','Pizza','Ice Cream','Peas','Fish Fingers','Ready Meals','Burgers','Waffles'],
+    'BWS':      ['Lager 4pk','Wine Red','Wine White','Spirits Vodka','Cider 4pk','Prosecco','Ale 4pk'],
+    'Non-Food': ['Washing Powder','Shampoo','Toilet Roll','Kitchen Roll','Bin Bags','Toothpaste','Batteries'],
+}
+
+products = []
+product_id = 1
+for category, items in categories.items():
+    for i, item in enumerate(items):
+        cost = round(random.uniform(0.30, 8.50), 2)
+        products.append({
+            'product_id':   product_id,
+            'product_name': item,
+            'category':     category,
+            'subcategory':  category + '_sub' + str(i % 3 + 1),
+            'unit_cost':    cost,
+            'is_active':    True
         })
-    return pd.DataFrame(stores)
+        product_id += 1
 
-# ── DIM: PRODUCT ─────────────────────────────────────────────────────────────
-def generate_dim_product():
-    categories = {
-        'Frozen': ['Ready Meals', 'Ice Cream', 'Vegetables', 'Meat'],
-        'Grocery': ['Tinned Goods', 'Cereals', 'Condiments', 'Pasta'],
-        'Chilled': ['Dairy', 'Cooked Meats', 'Salads', 'Dips'],
-        'Bakery': ['Bread', 'Cakes', 'Pastries'],
-        'Drinks': ['Soft Drinks', 'Juices', 'Water', 'Energy'],
-        'Household': ['Cleaning', 'Paper', 'Laundry'],
-    }
-    
-    products = []
-    pid = 1
-    for cat, subcats in categories.items():
-        for subcat in subcats:
-            n = N_PRODUCTS // 20
-            for _ in range(n):
-                price = round(np.random.uniform(0.49, 8.99), 2)
-                products.append({
-                    'product_id': pid,
-                    'product_name': f'{subcat} Product {pid}',
-                    'category': cat,
-                    'subcategory': subcat,
-                    'unit_price': price,
-                    'cost_price': round(price * np.random.uniform(0.45, 0.70), 2),
-                    'margin_band': 'Low' if price < 2 else ('Mid' if price < 5 else 'High'),
-                    'supplier_id': np.random.randint(1, 50),
-                    'is_own_label': np.random.choice([0, 1], p=[0.6, 0.4]),
-                })
-                pid += 1
-    return pd.DataFrame(products)
+dim_product = pd.DataFrame(products)
+dim_product.to_csv('data/generated/dim_product.csv', index=False)
+print(f"✅ dim_product: {len(dim_product)} rows")
 
-# ── FACT: TRANSACTIONS ───────────────────────────────────────────────────────
-def generate_fact_transactions(dim_date, dim_store, dim_product):
-    print("Generating transactions (this takes ~60 seconds)...")
-    transactions = []
-    tid = 1
+# ════════════════════════════════════════════
+# 4. FACT_TRANSACTIONS (715,536 rows)
+# ════════════════════════════════════════════
+# Price lookup
+price_map = {
+    'Ambient': (0.80, 4.50), 'Fresh': (0.60, 6.00),
+    'Frozen':  (1.20, 5.50), 'BWS':   (3.50, 18.00),
+    'Non-Food':(1.00, 7.00)
+}
+
+transactions = []
+transaction_id = 1
+
+# Trading days only
+trading_days = dim_date[
+    (dim_date['is_weekend'] == False) & 
+    (dim_date['is_bank_holiday'] == False)
+]['date_id'].tolist()
+
+# Weekend days too (retail trades weekends)
+all_days = dim_date['date_id'].tolist()
+
+for date_id in all_days:
+    row = dim_date[dim_date['date_id'] == date_id].iloc[0]
+    is_weekend = row['is_weekend']
+    month = row['month_number']
     
-    for _, date_row in dim_date.iterrows():
-        date_str = date_row['full_date']
+    # Seasonal multiplier — Christmas uplift, summer dip
+    if month == 12: seasonal = 1.4
+    elif month in [11, 1]: seasonal = 1.1
+    elif month in [6, 7, 8]: seasonal = 0.9
+    else: seasonal = 1.0
+    
+    # Weekend uplift
+    day_multiplier = 1.3 if is_weekend else 1.0
+    
+    for store_id in range(1, 11):
+        # Bigger stores get more transactions
+        store_size = dim_store[dim_store['store_id'] == store_id]['store_size_sqft'].values[0]
+        base_txns = int(store_size / 50)  # ~40-180 transactions per day
+        n_transactions = int(base_txns * seasonal * day_multiplier * random.uniform(0.85, 1.15))
         
-        # Seasonal multiplier
-        month = date_row['month']
-        day_of_week = date_row['day_of_week']
-        seasonal = 1.0
-        if month == 12: seasonal = 1.4  # Christmas
-        if month in [7, 8]: seasonal = 0.85  # Summer dip
-        if day_of_week in [4, 5]: seasonal *= 1.15  # Friday/Saturday uplift
-        
-        for store_id in range(1, N_STORES + 1):
-            n_transactions = int(np.random.normal(150, 30) * seasonal)
-            n_transactions = max(50, min(350, n_transactions))
+        for _ in range(n_transactions):
+            # Pick random product weighted toward Fresh and Ambient
+            product = dim_product.sample(1, weights=[3,3,3,2,2,2,2,1,1,1,
+                                                      3,3,2,2,2,2,2,2,2,2,
+                                                      2,2,2,2,2,2,2,2,
+                                                      1,1,1,1,1,1,1,
+                                                      1,1,1,1,1,1,1]).iloc[0]
             
-            for _ in range(n_transactions):
-                product_id = np.random.randint(1, len(dim_product) + 1)
-                product = dim_product[dim_product['product_id'] == product_id].iloc[0]
-                quantity = np.random.choice([1, 1, 1, 2, 2, 3], p=[0.4, 0.25, 0.15, 0.1, 0.07, 0.03])
-                
-                # Inject ~3% data quality issues
-                if np.random.random() < 0.02:
-                    product_id = 9999  # Orphan product (intentional DQ issue)
-                if np.random.random() < 0.01:
-                    tid_val = tid - np.random.randint(1, 10)  # Duplicate transaction
-                else:
-                    tid_val = tid
-                
-                transactions.append({
-                    'transaction_id': f'T{tid_val:08d}',
-                    'store_id': store_id,
-                    'product_id': product_id,
-                    'transaction_date': date_str,
-                    'transaction_hour': np.random.choice(range(7, 22), 
-                        p=[0.02,0.04,0.08,0.10,0.12,0.12,0.11,0.10,0.09,0.08,0.06,0.04,0.03,0.01,0.00]),
-                    'quantity': quantity,
-                    'unit_price': product['unit_price'],
-                    'net_sales_value': round(quantity * product['unit_price'], 2),
-                    'transaction_type': 'SALE',
-                })
-                tid += 1
-    
-    df = pd.DataFrame(transactions)
-    # Sample to ~200K for performance
-    if len(df) > 200000:
-        df = df.sample(200000, random_state=42).reset_index(drop=True)
-    return df
-
-# ── FACT: LABOUR ─────────────────────────────────────────────────────────────
-def generate_fact_labour(dim_date):
-    labour = []
-    for _, date_row in dim_date.iterrows():
-        for store_id in range(1, N_STORES + 1):
-            contracted = np.random.uniform(40, 120)
-            actual = contracted * np.random.uniform(0.90, 1.15)
-            hourly_rate = np.random.uniform(10.42, 13.50)  # UK NMW range
+            cat = product['category']
+            min_p, max_p = price_map[cat]
+            unit_price = round(random.uniform(min_p, max_p), 2)
+            quantity = random.choices([1,2,3,4,5], weights=[50,25,12,8,5])[0]
             
-            labour.append({
-                'store_id': store_id,
-                'shift_date': date_row['full_date'],
-                'fiscal_week': date_row['fiscal_week'],
-                'contracted_hours': round(contracted, 1),
-                'actual_hours': round(actual, 1),
-                'hourly_rate': round(hourly_rate, 2),
-                'total_labour_cost': round(actual * hourly_rate, 2),
+            # Peak hours — morning rush and lunch
+            hour = random.choices(
+                list(range(7, 22)),
+                weights=[5,8,12,10,8,15,12,10,8,6,5,5,4,3,2]
+            )[0]
+            
+            transactions.append({
+                'transaction_id':  transaction_id,
+                'date_id':         date_id,
+                'store_id':        store_id,
+                'product_id':      int(product['product_id']),
+                'quantity':        quantity,
+                'unit_price':      unit_price,
+                'transaction_hour':hour,
+                'is_promotion':    random.random() < 0.12  # 12% on promotion
             })
-    return pd.DataFrame(labour)
+            transaction_id += 1
 
-# ── FACT: SHRINKAGE ──────────────────────────────────────────────────────────
-def generate_fact_shrinkage(dim_date):
-    cause_codes = ['SHOPLIFTING', 'ADMIN_ERROR', 'SUPPLIER_FRAUD', 'STAFF_THEFT', 'WASTAGE']
-    categories = ['Frozen', 'Grocery', 'Chilled', 'Bakery', 'Drinks', 'Household']
-    
-    shrinkage = []
-    for _, date_row in dim_date.iterrows():
-        for store_id in range(1, N_STORES + 1):
-            if np.random.random() < 0.3:  # Not every store has shrinkage every day
-                # Occasional spikes for anomaly detection demo
-                base_value = np.random.exponential(50)
-                if np.random.random() < 0.05:
-                    base_value *= 5  # Spike — should trigger Z-score alert
-                
-                shrinkage.append({
-                    'store_id': store_id,
-                    'shrinkage_date': date_row['full_date'],
-                    'fiscal_week': date_row['fiscal_week'],
-                    'cause_code': np.random.choice(cause_codes, p=[0.45, 0.20, 0.10, 0.10, 0.15]),
-                    'category': np.random.choice(categories),
-                    'shrinkage_value': round(base_value, 2),
-                })
-    return pd.DataFrame(shrinkage)
+fact_transactions = pd.DataFrame(transactions)
+fact_transactions.to_csv('data/generated/fact_transactions.csv', index=False)
+print(f"✅ fact_transactions: {len(fact_transactions):,} rows")
 
-# ── MAIN ─────────────────────────────────────────────────────────────────────
-if __name__ == '__main__':
-    print("Generating dimension tables...")
-    dim_date = generate_dim_date()
-    dim_store = generate_dim_store()
-    dim_product = generate_dim_product()
+# ════════════════════════════════════════════
+# 5. FACT_LABOUR
+# ════════════════════════════════════════════
+labour = []
+labour_id = 1
+
+for date_id in all_days:
+    for store_id in range(1, 11):
+        store_size = dim_store[dim_store['store_id'] == store_id]['store_size_sqft'].values[0]
+        
+        # Base hours proportional to store size
+        base_hours = store_size / 500  # 4-18 hours
+        row = dim_date[dim_date['date_id'] == date_id].iloc[0]
+        
+        # Weekend needs more staff
+        if row['is_weekend']:
+            hours_scheduled = round(base_hours * 1.3, 1)
+        else:
+            hours_scheduled = round(base_hours, 1)
+        
+        # Actual hours vary slightly
+        hours_worked = round(hours_scheduled * random.uniform(0.90, 1.05), 1)
+        hourly_rate  = round(random.uniform(11.44, 14.50), 2)  # UK NMW to £14.50
+        
+        labour.append({
+            'labour_id':         labour_id,
+            'date_id':           date_id,
+            'store_id':          store_id,
+            'hours_scheduled':   hours_scheduled,
+            'hours_worked':      hours_worked,
+            'hourly_rate':       hourly_rate,
+            'total_labour_cost': round(hours_worked * hourly_rate, 2),
+            'headcount':         max(1, int(hours_worked / 8))
+        })
+        labour_id += 1
+
+fact_labour = pd.DataFrame(labour)
+fact_labour.to_csv('data/generated/fact_labour.csv', index=False)
+print(f"✅ fact_labour: {len(fact_labour):,} rows")
+
+# ════════════════════════════════════════════
+# 6. FACT_SHRINKAGE (with deliberate anomalies for Z-score demo)
+# ════════════════════════════════════════════
+cause_codes   = ['THEFT', 'WASTE', 'DAMAGE', 'ADMIN_ERROR']
+detected_by   = ['STOCKTAKE', 'CCTV', 'MANAGER', 'SYSTEM']
+
+shrinkage = []
+shrinkage_id = 1
+
+# Get weekly grouping
+dim_date['full_date_dt'] = pd.to_datetime(dim_date['full_date'])
+
+for _, week_row in dim_date.groupby(['year','fiscal_week']).first().reset_index().iterrows():
+    fiscal_week = week_row['fiscal_week']
+    year        = week_row['year']
+    date_id     = int(week_row['date_id'])
     
-    dim_date.to_csv(f'{OUTPUT_DIR}/dim_date.csv', index=False)
-    dim_store.to_csv(f'{OUTPUT_DIR}/dim_store.csv', index=False)
-    dim_product.to_csv(f'{OUTPUT_DIR}/dim_product.csv', index=False)
-    print(f"  dim_date: {len(dim_date)} rows")
-    print(f"  dim_store: {len(dim_store)} rows")
-    print(f"  dim_product: {len(dim_product)} rows")
-    
-    print("Generating fact tables...")
-    fact_transactions = generate_fact_transactions(dim_date, dim_store, dim_product)
-    fact_labour = generate_fact_labour(dim_date)
-    fact_shrinkage = generate_fact_shrinkage(dim_date)
-    
-    fact_transactions.to_csv(f'{OUTPUT_DIR}/fact_transactions.csv', index=False)
-    fact_labour.to_csv(f'{OUTPUT_DIR}/fact_labour.csv', index=False)
-    fact_shrinkage.to_csv(f'{OUTPUT_DIR}/fact_shrinkage.csv', index=False)
-    
-    print(f"  fact_transactions: {len(fact_transactions):,} rows")
-    print(f"  fact_labour: {len(fact_labour):,} rows")
-    print(f"  fact_shrinkage: {len(fact_shrinkage):,} rows")
-    print(f"\nAll files saved to {OUTPUT_DIR}/")
-    print("Next step: run sql/01_create_schema.sql to set up the database")
+    for store_id in range(1, 11):
+        store_size = dim_store[dim_store['store_id'] == store_id]['store_size_sqft'].values[0]
+        
+        # Normal shrinkage: ~0.8-1.2% of estimated weekly sales
+        base_shrinkage = store_size * random.uniform(0.8, 1.5)
+        
+        # Inject anomalies into specific stores/weeks for demo purposes
+        # Store 3 (Manchester) has a theft spike in fiscal week 20
+        if store_id == 3 and fiscal_week == 20:
+            base_shrinkage *= 4.5  # Major anomaly — Z-score will catch this
+        # Store 7 (Cardiff) has a waste spike in December
+        if store_id == 7 and year == 2024 and fiscal_week >= 48:
+            base_shrinkage *= 2.8
+        
+        # Generate 3-8 incidents per store per week
+        n_incidents = random.randint(3, 8)
+        incident_values = np.random.dirichlet(np.ones(n_incidents)) * base_shrinkage
+        
+        for val in incident_values:
+            product = dim_product.sample(1).iloc[0]
+            unit_cost = product['unit_cost']
+            units = max(1, int(val / max(unit_cost, 0.1)))
+            
+            shrinkage.append({
+                'shrinkage_id':    shrinkage_id,
+                'date_id':         date_id,
+                'store_id':        store_id,
+                'product_id':      int(product['product_id']),
+                'shrinkage_value': round(val, 2),
+                'shrinkage_units': units,
+                'cause_code':      random.choices(cause_codes, weights=[40,30,20,10])[0],
+                'detected_by':     random.choices(detected_by, weights=[35,25,25,15])[0],
+            })
+            shrinkage_id += 1
+
+fact_shrinkage = pd.DataFrame(shrinkage)
+fact_shrinkage.to_csv('data/generated/fact_shrinkage.csv', index=False)
+print(f"✅ fact_shrinkage: {len(fact_shrinkage):,} rows")
+
+# ════════════════════════════════════════════
+# SUMMARY
+# ════════════════════════════════════════════
+print("\n" + "="*50)
+print("DATA GENERATION COMPLETE")
+print("="*50)
+print(f"dim_date:          {len(dim_date):>8,} rows")
+print(f"dim_store:         {len(dim_store):>8,} rows")
+print(f"dim_product:       {len(dim_product):>8,} rows")
+print(f"fact_transactions: {len(fact_transactions):>8,} rows")
+print(f"fact_labour:       {len(fact_labour):>8,} rows")
+print(f"fact_shrinkage:    {len(fact_shrinkage):>8,} rows")
+print(f"\nFiles saved to: data/generated/")
+print("Next step: run python/load_to_database.py to load into SQLite")
+
