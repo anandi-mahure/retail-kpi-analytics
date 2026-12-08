@@ -278,4 +278,3 @@ pytest tests/ -v --cov=python --cov-report=term-missing
 
 *Part of a production-grade data analytics portfolio targeting top DA/Analytics Engineer roles across UK, Dubai, and Australia.*
 
-*Part of a production-grade data analytics portfolio targeting top DA/Analytics Engineer roles across UK, Dubai, and Australia.*
