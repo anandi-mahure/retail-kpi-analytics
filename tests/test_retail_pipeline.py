@@ -76,3 +76,71 @@ def test_calendar_check_finds_a_missing_day():
     con.close()
     assert len(gaps) == 1
     assert gaps["gap_days"].iloc[0] == 2
+
+
+# ---------------------------------------------------------------------------
+# KPIs: sql/03_kpi_labour_cost.sql
+# ---------------------------------------------------------------------------
+
+KPI = "03_kpi_labour_cost.sql"
+
+
+def test_weekly_net_sales_per_store(clean_db):
+    result = run_section(clean_db, KPI, "KPI 1")
+    assert len(result) == 6 * 2  # 6 weeks x 2 stores
+    sales = result.groupby("store_name")["net_sales"].unique()
+    assert list(sales["London Islington"]) == [140.0]  # £20 x 7 days
+    assert list(sales["Cardiff Bay"]) == [105.0]       # £15 x 7 days
+
+
+def test_labour_cost_status(clean_db):
+    result = run_section(clean_db, KPI, "KPI 2")
+    by_store = result.groupby("store_name").first()
+    assert by_store.loc["London Islington", "labour_cost_pct"] == 10.5
+    assert by_store.loc["London Islington", "labour_status"].endswith("ON TARGET")
+    assert by_store.loc["Cardiff Bay", "labour_cost_pct"] == 20.0
+    assert by_store.loc["Cardiff Bay", "labour_status"].endswith("OVERSPEND")
+
+
+def test_week_on_week_variance(clean_db):
+    result = run_section(clean_db, KPI, "KPI 3")
+    first_week = result[result["fiscal_week"] == 1]
+    later_weeks = result[result["fiscal_week"] > 1]
+    assert first_week["prior_week_sales"].isna().all()  # nothing to compare to
+    assert (later_weeks["variance_pct"] == 0).all()      # flat sales
+
+
+def test_duplicates_inflate_sales_when_not_caught(dirty_db):
+    """Why CHECK 3 runs before the KPIs: one duplicate row adds £20 of fake sales."""
+    result = run_section(dirty_db, KPI, "KPI 1")
+    week_1 = result[(result["fiscal_week"] == 1) & (result["store_name"] == "London Islington")]
+    assert week_1["net_sales"].iloc[0] == 160.0  # 140 real + 20 duplicate
+
+
+# ---------------------------------------------------------------------------
+# Shrinkage anomalies: sql/04_shrinkage_anomaly_detection.sql
+# ---------------------------------------------------------------------------
+
+SHRINK = "04_shrinkage_anomaly_detection.sql"
+
+
+def test_shrinkage_spike_is_flagged_critical(clean_db):
+    alerts = run_section(clean_db, SHRINK, "STEP 1")
+    assert len(alerts) == 1  # store 2 is flat, store 1 weeks 1-5 are normal
+    alert = alerts.iloc[0]
+    assert alert["store_name"] == "London Islington"
+    assert alert["fiscal_week"] == 6
+    assert alert["normal_£"] == 100.0  # mean of weeks 1-5
+    assert alert["alert_level"].endswith("Investigate immediately")
+
+
+def test_spike_without_four_weeks_history_is_not_scored():
+    tables = clean_tables()
+    shrink = tables["fact_shrinkage"]
+    week_2_store_1 = (shrink["store_id"] == 1) & (shrink["shrinkage_id"] == 3)
+    shrink.loc[week_2_store_1, "shrinkage_value"] = 5000
+    con = load_duckdb(tables)
+    alerts = run_section(con, SHRINK, "STEP 1")
+    con.close()
+    assert 2 not in set(alerts["fiscal_week"])  # only 1 week of history in week 2
+
