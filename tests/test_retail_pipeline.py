@@ -144,3 +144,17 @@ def test_spike_without_four_weeks_history_is_not_scored():
     con.close()
     assert 2 not in set(alerts["fiscal_week"])  # only 1 week of history in week 2
 
+
+# ---------------------------------------------------------------------------
+# Schema: sql/01_create_schema.sql must describe the data that is generated
+# ---------------------------------------------------------------------------
+
+def test_schema_ddl_matches_generated_columns():
+    import re
+    from conftest import ROOT
+
+    ddl = (ROOT / "sql" / "01_create_schema.sql").read_text(encoding="utf-8")
+    tables = dict(re.findall(r"CREATE TABLE bronze\.(\w+) \((.*?)\n\);", ddl, flags=re.S))
+    for name, df in clean_tables().items():
+        ddl_cols = [line.split()[0] for line in tables[name].strip().splitlines()]
+        assert ddl_cols == list(df.columns), f"bronze.{name} DDL out of date"
