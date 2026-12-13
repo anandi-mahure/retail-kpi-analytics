@@ -140,7 +140,10 @@ WHERE quantity * unit_price > 10000;
 
 
 -- ── CHECK 5: Date range completeness ─────────────────────────
--- Are there gaps in trading days? Missing days = missing KPIs
+-- Is any calendar day missing from dim_date? Missing days = missing KPIs
+-- Check every calendar day, not only trading days: filtering out weekends
+-- here would report every Friday -> Monday as a 3-day gap.
+-- Store-level trading coverage is CHECK 6.
 
 WITH date_gaps AS (
     SELECT 
@@ -148,7 +151,6 @@ WITH date_gaps AS (
         LAG(full_date) OVER (ORDER BY full_date) AS prev_date,
         full_date - LAG(full_date) OVER (ORDER BY full_date) AS gap_days
     FROM dim_date
-    WHERE is_weekend = FALSE AND is_bank_holiday = FALSE
 )
 SELECT 
     full_date AS gap_after_this_date,
@@ -158,7 +160,7 @@ FROM date_gaps
 WHERE gap_days > 1
 ORDER BY full_date;
 
--- Expected: no rows returned (no gaps in trading days)
+-- Expected: no rows returned (no missing calendar days)
 
 
 -- ── CHECK 6: Store coverage completeness ─────────────────────
