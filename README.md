@@ -55,7 +55,7 @@ CSV Files → data/generated/
 ETL Loader (load_to_database.py → SQLAlchemy)
         │
         ▼
-SQLite Database — Bronze Schema
+SQLite Database — bronze tables (plain names: SQLite has no schemas)
 ├── fact_transactions   (715,536 rows)
 ├── fact_labour         (7,310 rows)
 ├── fact_shrinkage      (5,697 rows)
@@ -161,7 +161,7 @@ retail-kpi-analytics/
 ## SQL Modules
 
 ### `01_create_schema.sql`
-Defines Bronze, Silver, and Gold schemas mirroring enterprise data warehouse architecture. Bronze holds raw ingested data, Silver holds validated data, Gold holds the star schema for Power BI consumption.
+Defines Bronze, Silver, and Gold schemas for a warehouse (PostgreSQL, SQL Server, Databricks). Bronze holds raw ingested data, Silver holds validated data, Gold holds the star schema for Power BI consumption. The bronze DDL matches the generator's columns exactly, and a test fails if they drift apart. On SQLite this script is skipped: the loader creates the same tables.
 
 ### `02_data_quality_validation.sql`
 Seven automated DQ checks run before any KPI calculations:
@@ -169,7 +169,7 @@ Seven automated DQ checks run before any KPI calculations:
 - Orphan record detection across all foreign keys
 - Duplicate detection on transaction IDs and labour records
 - Impossible value detection (negative prices, future dates, outliers)
-- Date range completeness — gaps in trading days
+- Date range completeness — missing calendar days in `dim_date`
 - Store coverage completeness — flags stores below 90% trading day coverage
 - Labour vs sales sanity check — flags labour cost outside 3–25% band
 
@@ -223,20 +223,22 @@ pip install -r requirements.txt
 
 ```bash
 # Step 1 — Generate 715K+ synthetic retail transactions
-python python/generate_synthetic_data.py
+python data/generate_synthetic_data.py
 
 # Step 2 — Load to SQLite database
 python python/load_to_database.py
 ```
 
 ### Run SQL analytics
-Open `data/retail_kpi.db` in any SQLite client (DB Browser, DBeaver) and execute scripts in order:
+Open `data/retail_kpi.db` in any SQLite client (DB Browser, DBeaver) and run, in order:
 ```
-01_create_schema.sql
 02_data_quality_validation.sql
 03_kpi_labour_cost.sql
-04_shrinkage_anomaly_detection.sql
+04_shrinkage_anomaly_detection.sql   # needs STDDEV: PostgreSQL, SQL Server, Databricks or DuckDB
 ```
+SQLite has no `STDDEV`, so the anomaly detection in `04` runs on any of the engines above. The test suite runs all three files in DuckDB.
+
+On the full generated dataset (seed 42): every orphan, duplicate and calendar check returns 0, and `04` flags 48 store-weeks as shrinkage anomalies.
 
 ---
 
@@ -244,15 +246,17 @@ Open `data/retail_kpi.db` in any SQLite client (DB Browser, DBeaver) and execute
 
 ```bash
 pytest tests/ -v
-pytest tests/ -v --cov=python --cov-report=term-missing
 ```
 
-| Category | Tests |
-|---|---|
-| Schema validation | 4 tests — all tables and structure |
-| Data quality | 8 tests — nulls, negatives, orphans, duplicates |
-| KPI calculations | 6 tests — revenue, labour %, shrinkage, WoW |
-| ETL logic | 5 tests — record counts, integrity, load accuracy |
+Every test runs the real code: the real loader, and the real queries from `sql/`. The fixture in `tests/conftest.py` is a tiny dataset with the generator's columns, small enough that every expected answer can be worked out by hand (store 1 sells £20 a day, its labour is 10.5% of sales, its shrinkage spikes from ~£100 to £400 in week 6). A second copy has one injected defect of each kind.
+
+| Area | Tests | What they prove |
+|---|---|---|
+| Loader | 2 | All 6 tables load into SQLite with the generator's columns |
+| Data quality (`02`) | 6 | Clean data passes; an orphan store, a duplicate ID, a zero quantity and a missing calendar day are each caught |
+| KPIs (`03`) | 4 | Weekly sales, labour % status, week-on-week variance; a duplicate row inflates sales if not caught |
+| Anomalies (`04`) | 2 | The week-6 spike is flagged CRITICAL against the store's own baseline; weeks with under 4 weeks of history are not scored |
+| Schema (`01`) | 1 | Bronze DDL matches the generated columns |
 
 ---
 
@@ -265,7 +269,7 @@ pytest tests/ -v --cov=python --cov-report=term-missing
 | **Statistics** | Z-score methodology, 12-week rolling baseline, per-store normalisation |
 | **BI** | Power BI DAX (time intelligence, WoW variance, basket value), Row-Level Security, Deployment Pipeline |
 | **Data Engineering** | Star schema — 3 fact tables + 3 dimensions, data quality validation layer |
-| **Testing** | pytest fixtures, in-memory SQLite testing, CI/CD via GitHub Actions |
+| **Testing** | pytest fixtures with hand-checkable data, tests that run the real SQL (DuckDB) and loader (SQLite), CI/CD via GitHub Actions |
 
 ---
 
