@@ -7,45 +7,53 @@ Usage:
 
 Requires: pandas, sqlalchemy
     pip install pandas sqlalchemy
+
+SQLite has no schemas, so tables load as plain names (fact_transactions,
+dim_store, ...). These are the names sql/02-04 query.
 """
+
+import os
 
 import pandas as pd
 from sqlalchemy import create_engine
-import os
 
 DATA_DIR = "data/generated"
 DB_PATH = "data/retail_kpi.db"
 
-def load_table(engine, filepath, table_name, schema):
+TABLES = [
+    "dim_date",
+    "dim_store",
+    "dim_product",
+    "fact_transactions",
+    "fact_labour",
+    "fact_shrinkage",
+]
+
+
+def load_table(engine, filepath, table_name):
     df = pd.read_csv(filepath)
-    df.to_sql(table_name, engine, schema=schema, 
-              if_exists='replace', index=False)
-    print(f"  Loaded {len(df):,} rows → {schema}.{table_name}")
+    df.to_sql(table_name, engine, if_exists="replace", index=False)
+    print(f"  Loaded {len(df):,} rows → {table_name}")
     return len(df)
 
-def main():
-    engine = create_engine(f'sqlite:///{DB_PATH}')
-    print(f"Loading data to {DB_PATH}")
-    
-    tables = [
-        (f"{DATA_DIR}/dim_date.csv",         "dim_date",         "bronze"),
-        (f"{DATA_DIR}/dim_store.csv",        "dim_store",        "bronze"),
-        (f"{DATA_DIR}/dim_product.csv",      "dim_product",      "bronze"),
-        (f"{DATA_DIR}/fact_transactions.csv","fact_transactions", "bronze"),
-        (f"{DATA_DIR}/fact_labour.csv",      "fact_labour",       "bronze"),
-        (f"{DATA_DIR}/fact_shrinkage.csv",   "fact_shrinkage",    "bronze"),
-    ]
-    
+
+def main(data_dir=DATA_DIR, db_path=DB_PATH):
+    engine = create_engine(f"sqlite:///{db_path}")
+    print(f"Loading data to {db_path}")
+
     total = 0
-    for filepath, table_name, schema in tables:
+    for table_name in TABLES:
+        filepath = os.path.join(data_dir, f"{table_name}.csv")
         if os.path.exists(filepath):
-            total += load_table(engine, filepath, table_name, schema)
+            total += load_table(engine, filepath, table_name)
         else:
             print(f"  WARNING: {filepath} not found — run generate_synthetic_data.py first")
-    
-    print(f"\nTotal rows loaded: {total:,}")
-    print("Database ready. Open a SQL client pointed at:", DB_PATH)
-    print("Or use: python -c \"import sqlite3; conn=sqlite3.connect('data/retail_kpi.db')\"")
 
-if __name__ == '__main__':
+    engine.dispose()
+    print(f"\nTotal rows loaded: {total:,}")
+    print("Database ready. Open a SQL client pointed at:", db_path)
+    return total
+
+
+if __name__ == "__main__":
     main()
