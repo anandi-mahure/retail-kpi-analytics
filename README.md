@@ -1,6 +1,6 @@
 # retail-kpi-analytics
 
-![CI](https://github.com/anandi-mahure/erp-reconciliation-pipeline/actions/workflows/ci.yml/badge.svg)
+![CI](https://github.com/anandi-mahure/retail-kpi-analytics/actions/workflows/ci.yml/badge.svg)
 [![Python](https://img.shields.io/badge/Python-3.11-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![SQL](https://img.shields.io/badge/SQL-SQLite-4479A1?style=flat-square&logo=postgresql&logoColor=white)](#)
 [![Power BI](https://img.shields.io/badge/Power_BI-DAX%20%7C%20RLS-F2C811?style=flat-square&logo=powerbi&logoColor=black)](#)
@@ -10,7 +10,7 @@
 
 End-to-end retail analytics system — SQL ETL pipeline, Bronze-Silver-Gold architecture, star schema data model, and Power BI KPI dashboard with DAX, RLS, and deployment pipeline. Processes **715,536 transactional records** across 10 stores, 42 products, and 2 years of trading data.
 
-> **Business Impact:** Reporting preparation time reduced from 45 minutes to under 5 minutes. Automated shrinkage anomaly detection flagged 7 critical incidents including a Z-score 6.68 theft spike at Manchester Central — £33,140 above baseline.
+> **Result:** on synthetic data, the anomaly check flags 48 store-weeks, 7 of them critical. The clearest is Manchester Central in week 20 of 2024: £43,049 of stock lost against a £9,261 baseline.
 
 ---
 
@@ -200,8 +200,8 @@ Z-score thresholds:
 | Average basket value | £7.58 |
 | Stores monitored | 10 across 5 UK regions |
 | Trading days | 731 (2024–2025 including weekends) |
-| Shrinkage anomalies detected | 7 (5 CRITICAL, 1 HIGH, 1 ELEVATED) |
-| Highest Z-score | 6.68 — Manchester Central fiscal week 20 (£33,140 above baseline) |
+| Shrinkage anomalies detected | 48 store-weeks (7 CRITICAL, 7 HIGH, 20 ELEVATED, 14 UNUSUALLY LOW) |
+| Highest Z-score | 23.79 — Manchester Central, fiscal week 20 of 2025 (£32,682 above baseline) |
 | Labour overspend | Southampton 19.45%, Birmingham Moseley 19.01% in week 8 |
 
 ---
